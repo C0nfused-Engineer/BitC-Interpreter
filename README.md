@@ -1,5 +1,7 @@
 # BitC
 
+[![test](https://github.com/C0nfused-Engineer/BitC-Interpreter/actions/workflows/test.yml/badge.svg)](https://github.com/C0nfused-Engineer/BitC-Interpreter/actions/workflows/test.yml)
+
 BitC is a small systems-flavoured language with C-like syntax where the **only** data types are a single `bit` and a fixed-width `bit[N]` array. There are no built-in integers, floats or strings. Anything wider than a bit is written out in terms of bits, and richer types are meant to be built on top of the core language in a standard library.
 
 This repository holds the **reference tree-walk interpreter**, written in C++, and the language specification for the current standard, **BC26** ([`LanguageSpec.txt`](LanguageSpec.txt)).
