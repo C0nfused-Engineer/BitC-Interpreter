@@ -1,0 +1,18 @@
+// Reads bits from the keyboard until you enter four of them, then prints the
+// bits and their even-parity bit. Run: BitC examples/parity.bc
+
+bit[4] word = {0, 0, 0, 0};
+bit parity = 0;
+for (bit[2] i = {0, 0}; 1; i = next(i)) {
+    word[i] = in();
+    parity ^= word[i];
+    if (i == {1, 1}) { break; }
+}
+print(word);
+print(parity);
+
+fn next(bit[2] i) -> bit[2] {
+    if (i == {0, 0}) { return {0, 1}; }
+    if (i == {0, 1}) { return {1, 0}; }
+    return {1, 1};
+}

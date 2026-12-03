@@ -1,0 +1,4 @@
+// expect: type mismatch: cannot assign a bit[4] to 'a' of type bit[8] at line 4 col 1
+bit[8] a = {0, 0, 0, 0, 0, 0, 0, 0};
+bit[4] b = {1, 1, 1, 1};
+a = b;

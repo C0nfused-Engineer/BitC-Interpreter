@@ -1,0 +1,3 @@
+fn xor3(bit x, bit y, bit z) -> bit {
+    return x ^ y ^ z;
+}

@@ -22,13 +22,13 @@ language semantics only and is backend-agnostic.
 
 1.1  Design Principles
 ----------------------
-- Familiar to anyone who knows C — syntax differences are minimal and
+- Familiar to anyone who knows C â€” syntax differences are minimal and
   intentional.
-- Strict — the core language has one primitive type (bit) and one aggregate
+- Strict â€” the core language has one primitive type (bit) and one aggregate
   type (bit[N]). No hidden integers, no implicit promotions.
-- Explicit — operations on multi-bit values are written out in terms of bits.
+- Explicit â€” operations on multi-bit values are written out in terms of bits.
   The language does not paper over the bit-level reality.
-- Extensible — the standard library adds bint<N>, ubint<N>, and bfloat on top
+- Extensible â€” the standard library adds bint<N>, ubint<N>, and bfloat on top
   of the core. These are library types, not built-ins.
 
 1.2  Implementation Stack
@@ -69,7 +69,7 @@ function names:
   if        - Conditional branch.
   else      - Alternative branch in an if statement.
   while     - Loop with condition checked before each iteration.
-  for       - C-style loop: init; condition; increment. (not yet implemented)
+  for       - C-style loop: init; condition; step.
   break     - Exit the nearest enclosing loop.
   continue  - Skip to the next iteration of the nearest enclosing loop.
   return    - Return a value from a function.
@@ -101,20 +101,29 @@ Bitwise:
                    Array:  element-wise XOR.
   ~    NOT         Flips the bit. Unary prefix.
   !    NOT         Alias for ~. Unary prefix.
-  <<   LSHIFT      Left shift. Shifts bits toward higher positions.
-  >>   RSHIFT      Right shift. Shifts bits toward lower positions.
+  <<   LSHIFT      Left shift. Moves bits toward element 0 (the most
+                   significant bit); vacated positions fill with 0.
+  >>   RSHIFT      Right shift. Moves bits toward element N-1 (the least
+                   significant bit); vacated positions fill with 0.
+                   The shift amount is a number literal, a bit, or a bit[M]
+                   read as an unsigned number (see 3.2). Shifting a scalar
+                   bit by 0 keeps it; shifting it by 1 or more gives 0.
 
 Assignment:
   =    ASSIGN      Assign value to variable.
-  &=   AND_ASSIGN  Bitwise AND and assign.  (reserved — not yet implemented)
-  |=   OR_ASSIGN   Bitwise OR and assign.   (reserved — not yet implemented)
-  ^=   XOR_ASSIGN  Bitwise XOR and assign.  (reserved — not yet implemented)
+  &=   AND_ASSIGN  Bitwise AND and assign.
+  |=   OR_ASSIGN   Bitwise OR and assign.
+  ^=   XOR_ASSIGN  Bitwise XOR and assign.
+                   x op= e means x = x op e. Works on bits, whole arrays
+                   (same length) and single elements: a[i] ^= 1;
 
 Comparison:
   ==   EQ          Equal to.       Returns a single bit.
   !=   NEQ         Not equal to.   Returns a single bit.
   <    LT          Less than.      Returns a single bit.
   >    GT          Greater than.   Returns a single bit.
+                   On two bit[N] arrays, < and > compare them as unsigned
+                   binary numbers with element 0 as the most significant bit.
 
 Other:
   .    DOT         Member access.
@@ -139,9 +148,9 @@ Removed from BC26:
 ---------------------------------------------
   1.  ~  !                     (unary prefix, NOT)
   2.  <<  >>                   (shift)
-  3.  &                        (bitwise AND — scalar or array)
-  4.  ^                        (bitwise XOR — scalar or array)
-  5.  |                        (bitwise OR  — scalar or array)
+  3.  &                        (bitwise AND â€” scalar or array)
+  4.  ^                        (bitwise XOR â€” scalar or array)
+  5.  |                        (bitwise OR  â€” scalar or array)
   6.  ==  !=  <  >             (comparison, returns bit)
   7.  =  &=  |=  ^=            (assignment, right-associative)
 
@@ -153,7 +162,11 @@ Bit literals:
   true     alias for 1
   false    alias for 0
 
-There are no string literals in BitC.
+Number literals (2, 8, 16, ...) are not values. They may appear only as an
+array size, an index or a shift amount. 0 and 1 are always bit literals.
+
+There are no string literals in BitC. The one quoted form is the file path
+in an include directive (section 8.1).
 
 Array literals use curly-brace initialiser syntax:
   bit[8] x = {1, 0, 1, 1, 0, 0, 0, 0};
@@ -187,6 +200,16 @@ Array literals use curly-brace initialiser syntax:
   The size N is part of the type. bit[8] and bit[16] are distinct types.
   Assigning between differently-sized arrays is a type error.
 
+  Element 0 is the most significant bit.
+
+  Indexing:
+    bit b = byte_val[0];     // read one element
+    byte_val[7] = 1;         // write one element
+
+  An index is a number literal, a bit, or a bit[M] read as an unsigned
+  binary number (element 0 most significant, at most 62 bits wide). Reading
+  or writing an index outside 0..N-1 is a runtime error.
+
   Element-wise binary operations require both arrays to be the same length.
   Mixing a scalar bit with a bit[N] in a binary operation is a runtime error.
 
@@ -196,7 +219,7 @@ BitC has no implicit type promotion. You cannot assign a bit[8] to a bit[16]
 without explicit handling. The interpreter must reject mismatched assignments
 with a clear type error.
 
-3.4  Standard Library Types (not core — Phase 6)
+3.4  Standard Library Types (not core â€” Phase 6)
 -------------------------------------------------
 The following types are provided by the standard library, implemented in BitC
 itself on top of bit and bit[N]. They are NOT keywords or built-in types.
@@ -263,7 +286,7 @@ provide allocator functions in a later phase.
   }
 
   The condition must evaluate to a single bit. 1 is truthy, 0 is falsy.
-  Braces are mandatory.
+  Braces are mandatory. else if may be chained any number of times.
 
 5.2  While Loop
 ---------------
@@ -275,14 +298,20 @@ provide allocator functions in a later phase.
 
 5.3  For Loop
 -------------
-  NOT YET IMPLEMENTED.
-
-  for (init; condition; increment) {
+  for (init; condition; step) {
       // body
   }
 
-  The keyword for is reserved. Using it will produce a parse error in the
-  current interpreter. Implementation is planned for a future revision.
+  for (bit[4] m = {1, 0, 0, 0}; m != {0, 0, 0, 0}; m = m >> 1) {
+      print(m);
+  }
+
+  - init is a declaration (bit x = ...; bit[N] a = ...) or an assignment.
+    A variable declared in init is scoped to the loop.
+  - condition must evaluate to a single bit. If omitted, it is always 1.
+  - step is an assignment (including compound and element assignment).
+  - Any of the three may be left empty: for (;;) { ... }
+  - continue runs the step before the condition is checked again.
 
 5.4  Break and Continue
 ------------------------
@@ -383,9 +412,11 @@ provide allocator functions in a later phase.
 
   Inserts the content of the named file at the include site before lexing.
   Paths are relative to the source file's directory. Circular includes are
-  a compile-time error.
+  a compile-time error. Including the same file twice (not circularly)
+  inserts it twice, so any functions it defines are duplicated, which is an
+  error.
 
-8.2  Import (stdlib only — Phase 6)
+8.2  Import (stdlib only â€” Phase 6)
 -------------------------------------
   import stdlib.bint;
   import stdlib.bfloat;
@@ -416,6 +447,10 @@ The interpreter must report the following as errors before execution begins:
   - Scalar / array type mismatch in binary operation.
   - Stack overflow (unbounded recursion).
   - Missing return in a non-void function.
+  - Returning a value of the wrong type from a function, or a value from a
+    void function.
+  - Redeclaring a name in the same scope.
+  - Assigning a value whose type differs from the variable's (section 3.3).
 
 9.3  Error Message Format
 --------------------------
@@ -436,10 +471,11 @@ These are not part of the language standard and may differ in other backends.
 10.1  Lexer
 -----------
   - Produces a vector<Token> from the source string.
-  - Token types: BIT_LITERAL, NUMBER, BIT, VOID, IF, ELSE, WHILE, FOR,
+  - "0" and "1" lex as BIT_LITERAL; any other run of digits is a NUMBER.
+  - Token types: BIT_LITERAL, NUMBER, STRING, BIT, VOID, IF, ELSE, WHILE, FOR,
     BREAK, CONTINUE, FN, RETURN, PRINT, IN, INCLUDE, TRUE, FALSE,
     NULL_KW, OVERLOAD_KW, PTR_KW, ALIAS_KW,
-    IDENTIFIER, EQUALS, EQ_EQ, AMP, AMP_EQ, PIPE, PIPE_EQ, CARET,
+    IDENTIFIER, EQUALS, EQ_EQ, AMP, AMP_EQ, PIPE, PIPE_EQ, CARET, CARET_EQ,
     TILDE, LSHIFT, RSHIFT, ARROW, HASH, DOT, EXC, EXC_EQ,
     SEMICOLON, COLON, COLON_COLON, LANGLE, RANGLE,
     LPAREN, RPAREN, LBRACE, RBRACE, LBRACKET, RBRACKET, COMMA,
@@ -459,8 +495,9 @@ These are not part of the language standard and may differ in other backends.
   - Produces an ASTNode* tree.
   - Node types: BitLiteral, NumberLiteral, Identifier, BinaryOp, UnaryOp,
     ArrayLiteral, VarDecl, ArrayDecl, FuncDecl, FuncCall, Assign,
-    IfStmt, WhileLoop, ReturnStmt, BreakStmt, ContinueStmt,
-    PrintStmt, InExpr, Block.
+    IfStmt, WhileLoop, ForLoop, Index, ReturnStmt, BreakStmt,
+    ContinueStmt, PrintStmt, InExpr, Block. else if is an IfStmt whose
+    else branch holds a single nested IfStmt.
   - Function declarations are collected in a first pass before the main
     execution pass so forward calls resolve correctly.
   - >> is lexed as RSHIFT; not split inside type contexts (no generics
@@ -476,6 +513,11 @@ These are not part of the language standard and may differ in other backends.
   - bit[N] stored as std::vector<int> of length N.
   - Break / continue / return are propagated as C++ exceptions
     (BreakSignal, ContinueSignal, ReturnSignal).
+  - Includes are resolved by tokenizeFile(), which lexes each file and
+    splices the included tokens in place of the directive.
+  - Calls nest at most 1000 deep; deeper recursion reports stack overflow.
+  - The checks in 9.1 are currently made at run time, when the offending
+    statement executes. A static checking pass is planned.
   - Memory model selected at startup; default is ByteAddressedMemory.
 
 10.4  File Extension

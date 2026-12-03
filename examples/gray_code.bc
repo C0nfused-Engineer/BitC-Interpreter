@@ -1,0 +1,27 @@
+// Prints the 4-bit Gray code sequence: each value differs from the last in
+// exactly one bit. gray = n ^ (n >> 1).
+
+fn inc4(bit[4] n) -> bit[4] {
+    bit[4] out = n;
+    bit carry = 1;
+    for (bit[2] k = {1, 1}; 1; k = dec2(k)) {
+        bit old = out[k];
+        out[k] ^= carry;
+        carry &= old;
+        if (k == {0, 0}) { break; }
+    }
+    return out;
+}
+
+fn dec2(bit[2] k) -> bit[2] {
+    if (k == {1, 1}) { return {1, 0}; }
+    if (k == {1, 0}) { return {0, 1}; }
+    return {0, 0};
+}
+
+bit[4] n = {0, 0, 0, 0};
+while (1) {
+    print(n ^ (n >> 1));
+    if (n == {1, 1, 1, 1}) { break; }
+    n = inc4(n);
+}

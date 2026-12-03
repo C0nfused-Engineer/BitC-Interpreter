@@ -1,0 +1,2 @@
+// included by circular_include.bc; includes it back
+include "circular_include.bc";

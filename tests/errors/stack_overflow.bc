@@ -1,0 +1,5 @@
+// expect: stack overflow
+fn loop(bit x) -> bit {
+    return loop(x);
+}
+print(loop(1));

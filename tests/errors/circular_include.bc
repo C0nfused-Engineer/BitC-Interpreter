@@ -1,0 +1,2 @@
+// expect: circular include of 'circular_include.bc'
+include "circular_helper.bc";

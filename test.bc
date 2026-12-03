@@ -1,4 +1,5 @@
+// Smallest BitC program: one bit and one byte.
 bit x = 1;
-print x;
+print(x);
 bit[8] flags = {1, 0, 1, 0, 1, 0, 1, 0};
-print flags;
+print(flags);

@@ -49,11 +49,21 @@ struct ArrayDeclNode : ASTNode {
 	NodePtr initializer;
 };
 
+// a[i] used as an expression
+struct IndexNode : ASTNode {
+	std::string name;
+	NodePtr index;
+};
+
+// x = v;  x &= v;  a[i] = v;  a[i] ^= v;
 struct AssignNode : ASTNode {
 	std::string name;
+	std::string op = "=";   // "=", "&=", "|=" or "^="
+	NodePtr index;          // set when assigning to a single element
 	NodePtr value;
 };
 
+// else if is stored as an elseBody holding a single nested IfNode
 struct IfNode : ASTNode {
 	NodePtr condition;
 	std::vector<NodePtr> thenBody;
@@ -62,6 +72,14 @@ struct IfNode : ASTNode {
 
 struct WhileNode : ASTNode {
 	NodePtr condition;
+	std::vector<NodePtr> body;
+};
+
+// for (init; condition; step) { body }  -- any of the three may be empty
+struct ForNode : ASTNode {
+	NodePtr init;       // VarDeclNode, ArrayDeclNode or AssignNode
+	NodePtr condition;  // empty means "always true"
+	NodePtr step;       // AssignNode
 	std::vector<NodePtr> body;
 };
 

@@ -1,0 +1,5 @@
+// expect: function 'f' must return a value
+fn f(bit x) -> bit {
+    if (x) { return 1; }
+}
+print(f(0));
