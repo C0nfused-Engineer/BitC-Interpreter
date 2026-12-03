@@ -44,7 +44,7 @@ std::vector<NodePtr> Parser::parse() {
 }
 
 NodePtr Parser::parseStatement() {
-	// Step 11: reserved keyword guards — error immediately, do not parse further
+	// Step 11: reserved keyword guards â€” error immediately, do not parse further
 	if (check(TokenType::NULL_KW) || check(TokenType::OVERLOAD) ||
 		check(TokenType::PTR) || check(TokenType::ALIAS)) {
 		throw std::runtime_error("keyword '" + current().text
@@ -78,7 +78,7 @@ NodePtr Parser::parseStatement() {
 		return std::make_unique<ContinueNode>();
 	}
 
-	// Step 15: IDENTIFIER — either a function call statement or an assignment.
+	// Step 15: IDENTIFIER â€” either a function call statement or an assignment.
 	// Peek ahead: IDENTIFIER followed by '(' is a call; followed by '=' is assign.
 	if (check(TokenType::IDENTIFIER)) {
 		if (peek(1).type == TokenType::LPAREN) {
@@ -310,7 +310,7 @@ NodePtr Parser::parseReturn() {
 	return node;
 }
 
-// Step 16: print now requires parentheses — print(expr);
+// Step 16: print now requires parentheses â€” print(expr);
 NodePtr Parser::parsePrint() {
 	int ln = current().line, cl = current().col;
 	expect(TokenType::PRINT, "expected 'print'");
@@ -325,12 +325,12 @@ NodePtr Parser::parsePrint() {
 	return node;
 }
 
-// Step 14: in() — parsed as a primary expression, no arguments
+// Step 14: in() â€” parsed as a primary expression, no arguments
 NodePtr Parser::parseIn() {
 	int ln = current().line, cl = current().col;
 	expect(TokenType::IN, "expected 'in'");
 	expect(TokenType::LPAREN, "expected '(' after 'in'");
-	expect(TokenType::RPAREN, "expected ')' — in() takes no arguments");
+	expect(TokenType::RPAREN, "expected ')' â€” in() takes no arguments");
 
 	auto node = std::make_unique<InNode>();
 	node->line = ln; node->col = cl;
@@ -338,7 +338,7 @@ NodePtr Parser::parseIn() {
 }
 
 // -----------------------------------------------------------------------
-// Expressions (precedence climbing — lowest to highest)
+// Expressions (precedence climbing â€” lowest to highest)
 // -----------------------------------------------------------------------
 
 NodePtr Parser::parseExpression() {

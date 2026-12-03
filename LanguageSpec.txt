@@ -22,13 +22,13 @@ language semantics only and is backend-agnostic.
 
 1.1  Design Principles
 ----------------------
-- Familiar to anyone who knows C — syntax differences are minimal and
+- Familiar to anyone who knows C â€” syntax differences are minimal and
   intentional.
-- Strict — the core language has one primitive type (bit) and one aggregate
+- Strict â€” the core language has one primitive type (bit) and one aggregate
   type (bit[N]). No hidden integers, no implicit promotions.
-- Explicit — operations on multi-bit values are written out in terms of bits.
+- Explicit â€” operations on multi-bit values are written out in terms of bits.
   The language does not paper over the bit-level reality.
-- Extensible — the standard library adds bint<N>, ubint<N>, and bfloat on top
+- Extensible â€” the standard library adds bint<N>, ubint<N>, and bfloat on top
   of the core. These are library types, not built-ins.
 
 1.2  Implementation Stack
@@ -106,9 +106,9 @@ Bitwise:
 
 Assignment:
   =    ASSIGN      Assign value to variable.
-  &=   AND_ASSIGN  Bitwise AND and assign.  (reserved — not yet implemented)
-  |=   OR_ASSIGN   Bitwise OR and assign.   (reserved — not yet implemented)
-  ^=   XOR_ASSIGN  Bitwise XOR and assign.  (reserved — not yet implemented)
+  &=   AND_ASSIGN  Bitwise AND and assign.  (reserved â€” not yet implemented)
+  |=   OR_ASSIGN   Bitwise OR and assign.   (reserved â€” not yet implemented)
+  ^=   XOR_ASSIGN  Bitwise XOR and assign.  (reserved â€” not yet implemented)
 
 Comparison:
   ==   EQ          Equal to.       Returns a single bit.
@@ -139,9 +139,9 @@ Removed from BC26:
 ---------------------------------------------
   1.  ~  !                     (unary prefix, NOT)
   2.  <<  >>                   (shift)
-  3.  &                        (bitwise AND — scalar or array)
-  4.  ^                        (bitwise XOR — scalar or array)
-  5.  |                        (bitwise OR  — scalar or array)
+  3.  &                        (bitwise AND â€” scalar or array)
+  4.  ^                        (bitwise XOR â€” scalar or array)
+  5.  |                        (bitwise OR  â€” scalar or array)
   6.  ==  !=  <  >             (comparison, returns bit)
   7.  =  &=  |=  ^=            (assignment, right-associative)
 
@@ -196,7 +196,7 @@ BitC has no implicit type promotion. You cannot assign a bit[8] to a bit[16]
 without explicit handling. The interpreter must reject mismatched assignments
 with a clear type error.
 
-3.4  Standard Library Types (not core — Phase 6)
+3.4  Standard Library Types (not core â€” Phase 6)
 -------------------------------------------------
 The following types are provided by the standard library, implemented in BitC
 itself on top of bit and bit[N]. They are NOT keywords or built-in types.
@@ -385,7 +385,7 @@ provide allocator functions in a later phase.
   Paths are relative to the source file's directory. Circular includes are
   a compile-time error.
 
-8.2  Import (stdlib only — Phase 6)
+8.2  Import (stdlib only â€” Phase 6)
 -------------------------------------
   import stdlib.bint;
   import stdlib.bfloat;

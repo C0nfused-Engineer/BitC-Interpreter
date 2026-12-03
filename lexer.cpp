@@ -127,7 +127,7 @@ Token Lexer::readSymbol() {
 
 		case '-':
 			if(current() == '>') { advance(); return makeToken(TokenType::ARROW, "->", startCol); }
-			// bare minus not supported yet — fall through to error
+			// bare minus not supported yet â€” fall through to error
 			break;
 
 		case '^': return makeToken(TokenType::CARET, "^", startCol);
