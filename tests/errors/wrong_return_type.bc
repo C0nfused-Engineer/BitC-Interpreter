@@ -1,0 +1,5 @@
+// expect: function 'f' must return a bit[4], but returned a bit[2] at line 3 col 5
+fn f() -> bit[4] {
+    return {1, 0};
+}
+print(f());

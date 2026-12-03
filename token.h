@@ -36,6 +36,7 @@ enum class TokenType {
 	PIPE,        // |
 	PIPE_EQ,     // |=
 	CARET,       // ^
+	CARET_EQ,    // ^=
 	TILDE,       // ~
 	LSHIFT,      // <<
 	RSHIFT,      // >>
@@ -56,6 +57,7 @@ enum class TokenType {
 	LBRACKET,    // [
 	RBRACKET,    // ]
 	COMMA,       // ,
+	STRING,      // "path" (only valid after include)
 
 	END_OF_FILE
 };
@@ -65,4 +67,5 @@ struct Token {
 	std::string text;
 	int line;
 	int col;
+	std::string file; // source file the token came from (set by tokenizeFile)
 };

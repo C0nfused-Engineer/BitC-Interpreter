@@ -1,0 +1,36 @@
+// Small gate library used by regression.bc to exercise include.
+include "more_gates.bc";
+
+fn full_add(bit x, bit y, bit cin) -> bit[2] {
+    // returns {carry, sum}
+    bit s = xor3(x, y, cin);
+    bit c = (x & y) | (cin & (x ^ y));
+    return {c, s};
+}
+
+// 4-bit ripple-carry adder, element 0 is the MSB
+fn add4(bit[4] p, bit[4] q) -> bit[4] {
+    bit[4] out = {0, 0, 0, 0};
+    bit carry = 0;
+    for (bit[2] k = {1, 1}; 1; k = dec2(k)) {
+        bit[2] r = full_add(p[k], q[k], carry);
+        out[k] = r[1];
+        carry = r[0];
+        if (k == {0, 0}) { break; }
+    }
+    return out;
+}
+
+fn dec2(bit[2] k) -> bit[2] {
+    if (k == {1, 1}) { return {1, 0}; }
+    if (k == {1, 0}) { return {0, 1}; }
+    return {0, 0};
+}
+
+fn parity(bit[8] v) -> bit {
+    bit p = 0;
+    for (bit[8] m = {1, 0, 0, 0, 0, 0, 0, 0}; m != {0, 0, 0, 0, 0, 0, 0, 0}; m = m >> 1) {
+        p ^= (v & m) != {0, 0, 0, 0, 0, 0, 0, 0};
+    }
+    return p;
+}

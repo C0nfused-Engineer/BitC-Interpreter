@@ -1,0 +1,53 @@
+// 8-bit arithmetic built from single bits.
+// Element 0 is the most significant bit.
+
+fn full_add(bit x, bit y, bit cin) -> bit[2] {
+    // returns {carry, sum}
+    return {(x & y) | (cin & (x ^ y)), x ^ y ^ cin};
+}
+
+// Ripple-carry adder. Walks a one-hot mask from the LSB (index 7) up to the
+// MSB, using the mask itself as the loop counter.
+fn add8(bit[8] a, bit[8] b) -> bit[8] {
+    bit[8] out = {0, 0, 0, 0, 0, 0, 0, 0};
+    bit carry = 0;
+    bit[3] i = {1, 1, 1};
+    for (bit[8] m = {0, 0, 0, 0, 0, 0, 0, 1}; m != {0, 0, 0, 0, 0, 0, 0, 0}; m = m << 1) {
+        bit[2] r = full_add(a[i], b[i], carry);
+        out[i] = r[1];
+        carry = r[0];
+        i = dec3(i);
+    }
+    return out;
+}
+
+fn dec3(bit[3] i) -> bit[3] {
+    // i - 1 for a 3-bit value: flip bits from the LSB up to and including the first 1
+    bit[3] out = i;
+    bit borrow = 1;
+    for (bit[2] k = {1, 0}; 1; k = dec2(k)) {
+        bit old = out[k];
+        out[k] ^= borrow;
+        borrow &= ~old;
+        if (k == {0, 0}) { break; }
+    }
+    return out;
+}
+
+fn dec2(bit[2] k) -> bit[2] {
+    if (k == {1, 0}) { return {0, 1}; }
+    return {0, 0};
+}
+
+// Two's complement: a - b = a + ~b + 1
+fn sub8(bit[8] a, bit[8] b) -> bit[8] {
+    return add8(add8(a, ~b), {0, 0, 0, 0, 0, 0, 0, 1});
+}
+
+bit[8] forty_two = {0, 0, 1, 0, 1, 0, 1, 0};
+bit[8] seven     = {0, 0, 0, 0, 0, 1, 1, 1};
+
+print(add8(forty_two, seven));   // 49  -> [0, 0, 1, 1, 0, 0, 0, 1]
+print(sub8(forty_two, seven));   // 35  -> [0, 0, 1, 0, 0, 0, 1, 1]
+print(sub8(seven, forty_two));   // -35 -> [1, 1, 0, 1, 1, 1, 0, 1]
+print(forty_two > seven);        // 1

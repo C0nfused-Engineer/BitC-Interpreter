@@ -1,0 +1,2 @@
+// expect: '&&' is not valid in BC26
+bit x = 1 && 0;

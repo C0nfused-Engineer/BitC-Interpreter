@@ -1,0 +1,3 @@
+// expect: argument 1 of 'f' must be a bit[4], got a bit[2] at line 3 col 3
+fn f(bit[4] v) { return; }
+f({1, 0});

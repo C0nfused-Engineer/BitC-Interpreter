@@ -1,0 +1,2 @@
+// expect: undeclared identifier 'foo' at line 2 col 7
+print(foo);

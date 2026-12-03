@@ -1,0 +1,2 @@
+// expect: array size must be at least 1 at line 2 col 5
+bit[0] a = {1};

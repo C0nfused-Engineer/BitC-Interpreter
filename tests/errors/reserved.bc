@@ -1,0 +1,2 @@
+// expect: keyword 'ptr' is reserved and not yet implemented at line 2 col 5
+bit ptr = 1;

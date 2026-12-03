@@ -5,19 +5,28 @@ BitC is a small systems-flavoured language with C-like syntax where the **only**
 This repository holds the **reference tree-walk interpreter**, written in C++, and the language specification for the current standard, **BC26** ([`LanguageSpec.txt`](LanguageSpec.txt)).
 
 ```c
-// mask.bc
-fn mask(bit[4] value, bit[4] m) -> bit[4] {
-    return value & m;
+// A ripple-carry adder, built from single bits.
+fn full_add(bit x, bit y, bit cin) -> bit[2] {
+    return {(x & y) | (cin & (x ^ y)), x ^ y ^ cin};   // {carry, sum}
 }
 
-bit[4] nibble = {1, 0, 1, 1};
-bit[4] result = mask(nibble, {1, 1, 0, 0});
-print(result);          // [1, 0, 0, 0]
+fn add4(bit[4] a, bit[4] b) -> bit[4] {
+    bit[4] out = {0, 0, 0, 0};
+    bit carry = 0;
+    bit[2] i = {1, 1};                                 // start at the LSB
+    for (bit[4] m = {0, 0, 0, 1}; m != {0, 0, 0, 0}; m = m << 1) {
+        bit[2] r = full_add(a[i], b[i], carry);
+        out[i] = r[1];
+        carry = r[0];
+        i ^= {~i[1], 1};                               // i = i - 1
+    }
+    return out;
+}
 
-bit a = true;
-bit b = 0;
-print(a ^ b);           // 1
+print(add4({0, 1, 1, 1}, {0, 0, 1, 1}));   // 7 + 3 = [1, 0, 1, 0]
 ```
+
+More programs are in [`examples/`](examples).
 
 ---
 
@@ -30,6 +39,13 @@ Open `BitC Interpreter.sln` and build. The output binary is the interpreter.
 The sources are plain C++17 with no dependencies:
 
 ```sh
+make            # builds ./BitC
+make test       # builds, then runs the test suite
+```
+
+or by hand:
+
+```sh
 g++ -std=c++17 -O2 -o BitC "BitC Interpreter.cpp" lexer.cpp parser.cpp interpreter.cpp
 ```
 
@@ -39,7 +55,13 @@ g++ -std=c++17 -O2 -o BitC "BitC Interpreter.cpp" lexer.cpp parser.cpp interpret
 BitC program.bc
 ```
 
-Errors are printed as `Error: <description>` and the interpreter exits with status 1.
+Errors follow the spec's format and the interpreter exits with status 1:
+
+```
+Error: array index 8 out of bounds for bit[8] 'a' at line 3 col 9
+Error: type mismatch: cannot assign a bit[4] to 'a' of type bit[8] at line 4 col 1
+Error: circular include of 'a.bc' at line 2 col 9 in lib/b.bc
+```
 
 ---
 
@@ -49,12 +71,16 @@ Errors are printed as `Error: <description>` and the interpreter exits with stat
 |---|---|
 | Scalar bit | `bit x = 1;` / `bit x = true;` |
 | Bit array | `bit[8] f = {1, 0, 1, 0, 1, 0, 1, 0};` (index 0 is the MSB) |
-| Bitwise ops | `&` `\|` `^` `~` `!` `<<` `>>` (`&`, `\|`, `^` are element-wise on arrays) |
-| Comparison | `==` `!=` `<` `>` (always produce a single `bit`) |
-| Control flow | `if (c) { } else { }`, `while (c) { }`, `break;`, `continue;` |
+| Indexing | `f[0]`, `f[7] = 1;`, `f[i]` where `i` is a number, a `bit` or a `bit[N]` read as unsigned |
+| Bitwise ops | `&` `\|` `^` `~` `!` (element-wise on arrays) |
+| Shifts | `f << 1`, `f >> n` (toward / away from the MSB, zero-filled) |
+| Compound assignment | `x &= y;` `x \|= y;` `x ^= y;` `f[i] ^= 1;` |
+| Comparison | `==` `!=` `<` `>` (always produce a single `bit`; arrays compare as unsigned numbers) |
+| Control flow | `if (c) { } else if (c) { } else { }`, `while (c) { }`, `for (init; c; step) { }`, `break;`, `continue;` |
 | Functions | `fn name(bit a, bit[4] b) -> bit[4] { return ...; }` (no `->` means void) |
 | Output | `print(expr);` |
 | Input | `bit x = in();` reads `0`, `1`, `true` or `false` from stdin |
+| Includes | `include "lib/gates.bc";` (relative to the including file) |
 | Comments | `// line comment` |
 
 `&&` and `||` were removed in BC26; use `&` and `|` on scalar bits. `NULL`, `ptr`, `alias` and `overload` are reserved keywords for future features.
@@ -65,61 +91,52 @@ The full rules are in [`LanguageSpec.txt`](LanguageSpec.txt).
 
 ## Current state
 
-The full pipeline (lexer → recursive-descent parser → AST → tree-walk interpreter) is in place and runs real programs.
+The **BC26 core is complete**: every feature in the spec runs, apart from the `MemoryModel` and `import` items that the spec itself schedules for later phases. The pipeline is lexer → include splicing → recursive-descent parser → AST → tree-walk interpreter.
 
 ### Working
 
-- **Lexer** with line/column tracking, the full BC26 keyword and operator set, `//` comments, and a clear error for `&&` / `||`.
-- **Parser** with the BC26 precedence table and errors that report line and column, including dedicated errors for reserved keywords and for `for`.
-- **Declarations** of `bit` and `bit[N]`, with array-literal size checked against the declared `N`.
-- **Operators:** all bitwise operators on scalars; `&`, `|`, `^`, `~`/`!`, `==`, `!=` on arrays, with length-mismatch and scalar/array-mixing errors.
-- **Control flow:** `if`/`else`, `while`, `break`, `continue`.
-- **Lexical scoping:** a parent-chained `Environment` with separate declare (`set`) and assign (`assign`) paths. `if` and `while` bodies get their own child scope.
-- **Functions:** `fn` declarations, scalar and array parameters and returns, argument type and width checking, recursion, and pass-by-value semantics. Execution makes two passes, so functions can be called before they are defined.
-- **Missing-return detection** for non-void functions.
+- **Lexer** with line/column tracking, the full BC26 keyword and operator set, multi-digit sizes (`bit[16]`), `//` comments, and a clear error for `&&` / `||`.
+- **Includes:** `include "file.bc";` splices in another file, with paths relative to the including file. Circular and missing includes are reported with the file and position.
+- **Parser** with the BC26 precedence table. Errors report line and column, and include the file name when the error is inside an included file. Reserved keywords (`NULL`, `ptr`, `alias`, `overload`) get their own error wherever they appear.
+- **Types:** `bit` and `bit[N]`. Declarations, assignments, arguments and return values are all checked for scalar/array and width mismatches (§3.3). Redeclaring a name in the same scope is an error.
+- **Indexing:** `a[i]` reads and `a[i] = v;` writes, with bounds checks. An index can be a number literal, a bit, or a `bit[N]` read as an unsigned number, so loops can index with a bit-array counter.
+- **Operators:** every operator on scalars and arrays, including shifts on `bit[N]` and unsigned `<` / `>` on arrays. Compound `&=`, `|=`, `^=` work on bits, arrays and single elements.
+- **Control flow:** `if` / `else if` / `else`, `while`, `for` (any of its three parts can be empty), `break`, `continue`.
+- **Scoping:** a parent-chained `Environment`. Every block, and every `for` initializer, gets its own scope.
+- **Functions:** `fn` declarations, scalar and array parameters and returns, argument type and width checking, recursion with a stack-overflow limit, and pass-by-value. Functions can be called before they are defined.
+- **Return checking:** missing returns, returning the wrong type, and returning a value from a void function are all errors.
+- **Runtime errors** use the spec's `Error: <description> at line L col C` format (§9.3).
 - **I/O:** `print(expr)` for scalars and arrays (`[1, 0, ...]`), and `in()` with a re-prompt loop on invalid input.
 
-### Partially implemented
+### Tests
 
-| Area | Status |
-|---|---|
-| Shifts | `<<` / `>>` work on scalar bits only. On arrays they raise "not supported for arrays". |
-| `<` / `>` | Scalars only. |
-| Assignment type checking | Declarations check array width, but plain assignment (`a = b;`) does not yet reject width or scalar/array mismatches, which the spec requires (§3.3). |
-| Error reporting | Parse errors carry `line`/`col`; runtime errors do not yet use the spec's format (§9.3). |
-| Redeclaration | Redeclaring a name in the same scope silently overwrites it instead of raising an error. |
+`make test` runs:
+- [`tests/regression.bc`](tests/regression.bc), which covers every feature and is compared line for line against [`tests/regression.expected`](tests/regression.expected);
+- 20 programs in [`tests/errors/`](tests/errors) that must each fail with a specific message;
+- every non-interactive program in [`examples/`](examples).
 
-### Not yet implemented (in the spec, not in the interpreter)
+### Not yet implemented
 
-- Array indexing: `a[i]`, both reading and writing.
-- `else if` chains. Today `else` must be followed by `{`.
-- Compound assignment: `&=`, `|=`, `^=`. The tokens exist but the parser rejects them.
-- `for` loops (reserved; produces a parse error).
-- `include "file.bc";` (string paths aren't lexed yet).
-- A pre-execution checking pass. Everything in spec §9.1 is currently caught at run time, if it is caught at all.
+- A static checking pass. The §9.1 errors (type mismatches, undeclared names and so on) are found when the offending statement runs, not before the program starts. This is Phase B.
 - The `MemoryModel` abstraction (§4.1). Values are stored as `int` and `std::vector<int>`.
-
-### Housekeeping
-
-- `test.bc` uses an older `print x;` syntax and doesn't run against the current parser.
-- `LanguageSpec.txt` contains a few mis-encoded characters (`�`) where em dashes were saved in a non-UTF-8 code page.
+- `import stdlib.*` (Phase D).
 
 ---
 
 ## Roadmap
 
-### Phase A: Finish the BC26 core
+### Phase A: Finish the BC26 core — *done*
 Bring the interpreter up to the full spec.
 
-- [ ] Array indexing `a[i]` (read and write) with bounds checks
-- [ ] `else if` chains
-- [ ] Compound assignment `&=`, `|=`, `^=`
-- [ ] Shifts on `bit[N]`
-- [ ] Type and width checking on assignment; errors on redeclaration in the same scope
-- [ ] `for` loops
-- [ ] `include` with relative paths and circular-include detection
-- [ ] Runtime errors with line and column in the §9.3 format
-- [ ] Fix `test.bc` and check in the full regression test program with verified expected output
+- [x] Array indexing `a[i]` (read and write) with bounds checks
+- [x] `else if` chains
+- [x] Compound assignment `&=`, `|=`, `^=`
+- [x] Shifts on `bit[N]`
+- [x] Type and width checking on assignment; errors on redeclaration in the same scope
+- [x] `for` loops
+- [x] `include` with relative paths and circular-include detection
+- [x] Runtime errors with line and column in the §9.3 format
+- [x] Fix `test.bc` and check in the full regression test program with verified expected output
 
 ### Phase B: Static checking
 - [ ] A type-checking pass between parsing and execution, so the §9.1 errors (type mismatches, undeclared identifiers, reserved-word misuse, static out-of-bounds indexes) are reported before anything runs
@@ -147,14 +164,18 @@ Bring the interpreter up to the full spec.
 ## Repository layout
 
 ```
-BitC Interpreter.cpp   entry point: reads the .bc file, runs lex → parse → interpret
+BitC Interpreter.cpp   entry point: loads the .bc file, runs lex → parse → interpret
 token.h                TokenType enum and Token struct
-lexer.h / lexer.cpp    source text → tokens
+lexer.h / lexer.cpp    source text → tokens; tokenizeFile() resolves includes
 ast.h                  AST node definitions
 parser.h / parser.cpp  recursive-descent parser → AST
 interpreter.h / .cpp   Environment (scope chain) and tree-walk evaluator
 LanguageSpec.txt       BC26 language specification
-test.bc                sample program
+Makefile               build and test on Linux / macOS / MinGW
+BitC Interpreter.sln   Visual Studio solution
+test.bc                the smallest sample program
+examples/              arith.bc (8-bit add/subtract), gray_code.bc, parity.bc (reads input)
+tests/                 regression.bc + expected output, error cases, run_tests.sh
 ```
 
 ### Adding a language feature
@@ -163,4 +184,5 @@ test.bc                sample program
 3. Add an AST node in `ast.h` if one is needed.
 4. Add a parser method and hook it into `parseStatement` or the expression chain.
 5. Add the dispatch case and implementation in `interpreter.cpp`.
-6. Update `LanguageSpec.txt`. The spec is the source of truth, and any deviation is recorded as errata.
+6. Add lines to `tests/regression.bc` (and `regression.expected`), plus an error case in `tests/errors/` if the feature can fail.
+7. Update `LanguageSpec.txt`. The spec is the source of truth, and any deviation is recorded as errata.

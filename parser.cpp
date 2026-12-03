@@ -26,13 +26,54 @@ bool Parser::match(TokenType type) {
 	return false;
 }
 
+// " at line L col C", plus the file name when the token came from an include.
+std::string Parser::where(const Token& t) {
+	std::string s = " at line " + std::to_string(t.line) + " col " + std::to_string(t.col);
+	if (!t.file.empty() && t.file != tokens.back().file)
+		s += " in " + t.file;
+	return s;
+}
+
+[[noreturn]] void Parser::error(const std::string& msg) {
+	if (check(TokenType::END_OF_FILE))
+		throw std::runtime_error(msg + " at end of file");
+	throw std::runtime_error(msg + where(current()) + " (got '" + current().text + "')");
+}
+
 Token Parser::expect(TokenType type, const std::string& msg) {
-	if (!check(type)) {
-		throw std::runtime_error(msg + " at line " + std::to_string(current().line)
-			+ " col " + std::to_string(current().col)
-			+ " (got '" + current().text + "')");
-	}
+	if (!check(type)) error(msg);
 	return advance();
+}
+
+static bool isReserved(TokenType t) {
+	return t == TokenType::NULL_KW || t == TokenType::OVERLOAD ||
+		t == TokenType::PTR || t == TokenType::ALIAS;
+}
+
+// An identifier where a name is being declared or used. Reserved words get
+// the spec's dedicated error instead of a generic "expected identifier".
+Token Parser::expectIdent(const std::string& msg) {
+	if (isReserved(current().type)) {
+		throw std::runtime_error("keyword '" + current().text
+			+ "' is reserved and not yet implemented" + where(current()));
+	}
+	return expect(TokenType::IDENTIFIER, msg);
+}
+
+// The N in bit[N]. "1" lexes as a bit literal, so accept that too.
+int Parser::parseArraySize(const std::string& what) {
+	expect(TokenType::LBRACKET, "expected '['");
+	Token sz = current();
+	if (!check(TokenType::NUMBER) && !check(TokenType::BIT_LITERAL))
+		error("expected " + what);
+	if (sz.text == "true" || sz.text == "false")
+		error("expected " + what);
+	advance();
+	int n = std::stoi(sz.text);
+	if (n <= 0)
+		throw std::runtime_error("array size must be at least 1" + where(sz));
+	expect(TokenType::RBRACKET, "expected ']'");
+	return n;
 }
 
 std::vector<NodePtr> Parser::parse() {
@@ -43,61 +84,78 @@ std::vector<NodePtr> Parser::parse() {
 	return statements;
 }
 
-NodePtr Parser::parseStatement() {
-	// Step 11: reserved keyword guards — error immediately, do not parse further
-	if (check(TokenType::NULL_KW) || check(TokenType::OVERLOAD) ||
-		check(TokenType::PTR) || check(TokenType::ALIAS)) {
-		throw std::runtime_error("keyword '" + current().text
-			+ "' is reserved and not yet implemented at line "
-			+ std::to_string(current().line)
-			+ " col " + std::to_string(current().col));
+std::vector<NodePtr> Parser::parseBlock() {
+	expect(TokenType::LBRACE, "expected '{'");
+	std::vector<NodePtr> body;
+	while (!check(TokenType::RBRACE) && !check(TokenType::END_OF_FILE)) {
+		body.push_back(parseStatement());
 	}
-	if (check(TokenType::FOR)) {
-		throw std::runtime_error("keyword 'for' is not yet implemented at line "
-			+ std::to_string(current().line)
-			+ " col " + std::to_string(current().col));
+	expect(TokenType::RBRACE, "expected '}'");
+	return body;
+}
+
+NodePtr Parser::parseStatement() {
+	// reserved keyword guards — error immediately, do not parse further
+	if (isReserved(current().type)) {
+		throw std::runtime_error("keyword '" + current().text
+			+ "' is reserved and not yet implemented" + where(current()));
 	}
 
-	// Step 12: function declarations
 	if (check(TokenType::FN)) return parseFuncDecl();
 
-	if (check(TokenType::BIT)) return parseVarDecl();
-	if (check(TokenType::IF))  return parseIf();
-	if (check(TokenType::WHILE)) return parseWhile();
+	if (check(TokenType::BIT)) {
+		NodePtr decl = parseVarDecl();
+		expect(TokenType::SEMICOLON, "expected ';'");
+		return decl;
+	}
+	if (check(TokenType::IF))     return parseIf();
+	if (check(TokenType::WHILE))  return parseWhile();
+	if (check(TokenType::FOR))    return parseFor();
 	if (check(TokenType::RETURN)) return parseReturn();
-	if (check(TokenType::PRINT)) return parsePrint();
+	if (check(TokenType::PRINT))  return parsePrint();
 
 	if (check(TokenType::BREAK)) {
+		int ln = current().line, cl = current().col;
 		advance();
 		expect(TokenType::SEMICOLON, "expected ';' after break");
-		return std::make_unique<BreakNode>();
+		auto node = std::make_unique<BreakNode>();
+		node->line = ln; node->col = cl;
+		return node;
 	}
 	if (check(TokenType::CONTINUE)) {
+		int ln = current().line, cl = current().col;
 		advance();
 		expect(TokenType::SEMICOLON, "expected ';' after continue");
-		return std::make_unique<ContinueNode>();
+		auto node = std::make_unique<ContinueNode>();
+		node->line = ln; node->col = cl;
+		return node;
 	}
 
-	// Step 15: IDENTIFIER — either a function call statement or an assignment.
-	// Peek ahead: IDENTIFIER followed by '(' is a call; followed by '=' is assign.
+	if (check(TokenType::INCLUDE)) {
+		// tokenizeFile() splices includes away, so one only reaches the parser
+		// when a program is parsed from a string rather than from a file.
+		error("include is only supported when running a file");
+	}
+
+	// IDENTIFIER — either a function call statement or an assignment.
 	if (check(TokenType::IDENTIFIER)) {
 		if (peek(1).type == TokenType::LPAREN) {
 			int ln = current().line, cl = current().col;
-			std::string name = advance().text; // consume the identifier
+			std::string name = advance().text;
 			NodePtr call = parseFuncCall(name, ln, cl);
 			expect(TokenType::SEMICOLON, "expected ';' after function call");
 			return call;
 		}
-		return parseAssign();
+		NodePtr assign = parseAssign();
+		expect(TokenType::SEMICOLON, "expected ';'");
+		return assign;
 	}
 
-	throw std::runtime_error("unexpected token '" + current().text
-		+ "' at line " + std::to_string(current().line)
-		+ " col " + std::to_string(current().col));
+	error("unexpected token");
 }
 
 // -----------------------------------------------------------------------
-// Variable / array declarations
+// Variable / array declarations (the caller consumes the ';')
 // -----------------------------------------------------------------------
 
 NodePtr Parser::parseVarDecl() {
@@ -105,13 +163,12 @@ NodePtr Parser::parseVarDecl() {
 	expect(TokenType::BIT, "expected 'bit'");
 
 	if (check(TokenType::LBRACKET)) {
-		return parseArrayDecl();
+		return parseArrayDecl(ln, cl);
 	}
 
-	Token name = expect(TokenType::IDENTIFIER, "expected variable name");
+	Token name = expectIdent("expected variable name");
 	expect(TokenType::EQUALS, "expected '='");
 	NodePtr init = parseExpression();
-	expect(TokenType::SEMICOLON, "expected ';'");
 
 	auto node = std::make_unique<VarDeclNode>();
 	node->line = ln; node->col = cl;
@@ -120,28 +177,24 @@ NodePtr Parser::parseVarDecl() {
 	return node;
 }
 
-NodePtr Parser::parseArrayDecl() {
+NodePtr Parser::parseArrayDecl(int ln, int cl) {
 	// 'bit' already consumed, now at '['
-	int ln = current().line, cl = current().col;
-	expect(TokenType::LBRACKET, "expected '['");
-	Token sizeToken = expect(TokenType::NUMBER, "expected array size");
-	expect(TokenType::RBRACKET, "expected ']'");
+	int size = parseArraySize("array size");
 
-	Token name = expect(TokenType::IDENTIFIER, "expected array name");
+	Token name = expectIdent("expected array name");
 	expect(TokenType::EQUALS, "expected '='");
 	NodePtr init = parseExpression();
-	expect(TokenType::SEMICOLON, "expected ';'");
 
 	auto node = std::make_unique<ArrayDeclNode>();
 	node->line = ln; node->col = cl;
 	node->name = name.text;
-	node->size = std::stoi(sizeToken.text);
+	node->size = size;
 	node->initializer = std::move(init);
 	return node;
 }
 
 // -----------------------------------------------------------------------
-// Step 13: Function declaration
+// Function declaration
 // Grammar: fn NAME ( paramList ) -> returnType { body }
 //       or fn NAME ( paramList )              { body }   (void)
 // -----------------------------------------------------------------------
@@ -150,24 +203,20 @@ NodePtr Parser::parseFuncDecl() {
 	int ln = current().line, cl = current().col;
 	expect(TokenType::FN, "expected 'fn'");
 
-	Token name = expect(TokenType::IDENTIFIER, "expected function name");
+	Token name = expectIdent("expected function name");
 	expect(TokenType::LPAREN, "expected '(' after function name");
 
-	// Parameter list
 	std::vector<ParamNode> params;
 	while (!check(TokenType::RPAREN) && !check(TokenType::END_OF_FILE)) {
 		ParamNode param;
 		expect(TokenType::BIT, "expected 'bit' in parameter type");
 
 		if (check(TokenType::LBRACKET)) {
-			expect(TokenType::LBRACKET, "expected '['");
-			Token sz = expect(TokenType::NUMBER, "expected array size in parameter type");
-			expect(TokenType::RBRACKET, "expected ']'");
 			param.isArray = true;
-			param.arraySize = std::stoi(sz.text);
+			param.arraySize = parseArraySize("array size in parameter type");
 		}
 
-		Token pname = expect(TokenType::IDENTIFIER, "expected parameter name");
+		Token pname = expectIdent("expected parameter name");
 		param.name = pname.text;
 		params.push_back(param);
 
@@ -177,38 +226,28 @@ NodePtr Parser::parseFuncDecl() {
 	}
 	expect(TokenType::RPAREN, "expected ')'");
 
-	// Optional return type: -> bit  or  -> bit[N]
 	auto node = std::make_unique<FuncDeclNode>();
 	node->line = ln; node->col = cl;
 	node->name = name.text;
 	node->params = std::move(params);
 
+	// Optional return type: -> bit  or  -> bit[N]
 	if (match(TokenType::ARROW)) {
 		expect(TokenType::BIT, "expected 'bit' as return type after '->'");
 		node->returnsVoid = false;
 		if (check(TokenType::LBRACKET)) {
-			expect(TokenType::LBRACKET, "expected '['");
-			Token sz = expect(TokenType::NUMBER, "expected return array size");
-			expect(TokenType::RBRACKET, "expected ']'");
 			node->returnsArray = true;
-			node->returnSize = std::stoi(sz.text);
+			node->returnSize = parseArraySize("return array size");
 		}
 	}
-	// else returnsVoid stays true (default)
 
-	// Body
-	expect(TokenType::LBRACE, "expected '{' before function body");
-	while (!check(TokenType::RBRACE) && !check(TokenType::END_OF_FILE)) {
-		node->body.push_back(parseStatement());
-	}
-	expect(TokenType::RBRACE, "expected '}' after function body");
-
-	// No semicolon after a function declaration
+	if (!check(TokenType::LBRACE)) error("expected '{' before function body");
+	node->body = parseBlock();
 	return node;
 }
 
 // -----------------------------------------------------------------------
-// Step 14: Function call (called from parsePrimary and parseStatement)
+// Function call (called from parsePrimary and parseStatement)
 // The identifier has already been consumed by the caller.
 // -----------------------------------------------------------------------
 
@@ -230,48 +269,51 @@ NodePtr Parser::parseFuncCall(const std::string& name, int ln, int cl) {
 	return node;
 }
 
+// x = e   x &= e   x |= e   x ^= e   a[i] = e   a[i] ^= e
+// (the caller consumes the ';' so this can also be a for-loop step)
 NodePtr Parser::parseAssign() {
 	int ln = current().line, cl = current().col;
-	Token name = expect(TokenType::IDENTIFIER, "expected identifier");
-	expect(TokenType::EQUALS, "expected '='");
-	NodePtr val = parseExpression();
-	expect(TokenType::SEMICOLON, "expected ';'");
+	Token name = expectIdent("expected identifier");
 
 	auto node = std::make_unique<AssignNode>();
 	node->line = ln; node->col = cl;
 	node->name = name.text;
-	node->value = std::move(val);
+
+	if (match(TokenType::LBRACKET)) {
+		node->index = parseExpression();
+		expect(TokenType::RBRACKET, "expected ']' after index");
+	}
+
+	if      (match(TokenType::EQUALS))   node->op = "=";
+	else if (match(TokenType::AMP_EQ))   node->op = "&=";
+	else if (match(TokenType::PIPE_EQ))  node->op = "|=";
+	else if (match(TokenType::CARET_EQ)) node->op = "^=";
+	else error("expected '=', '&=', '|=' or '^='");
+
+	node->value = parseExpression();
 	return node;
 }
 
+// if (c) { } else if (c) { } else { }
 NodePtr Parser::parseIf() {
 	int ln = current().line, cl = current().col;
 	expect(TokenType::IF, "expected 'if'");
 	expect(TokenType::LPAREN, "expected '('");
 	NodePtr cond = parseExpression();
 	expect(TokenType::RPAREN, "expected ')'");
-	expect(TokenType::LBRACE, "expected '{'");
-
-	std::vector<NodePtr> thenBody;
-	while (!check(TokenType::RBRACE) && !check(TokenType::END_OF_FILE)) {
-		thenBody.push_back(parseStatement());
-	}
-	expect(TokenType::RBRACE, "expected '}'");
-
-	std::vector<NodePtr> elseBody;
-	if (match(TokenType::ELSE)) {
-		expect(TokenType::LBRACE, "expected '{'");
-		while (!check(TokenType::RBRACE) && !check(TokenType::END_OF_FILE)) {
-			elseBody.push_back(parseStatement());
-		}
-		expect(TokenType::RBRACE, "expected '}'");
-	}
 
 	auto node = std::make_unique<IfNode>();
 	node->line = ln; node->col = cl;
 	node->condition = std::move(cond);
-	node->thenBody = std::move(thenBody);
-	node->elseBody = std::move(elseBody);
+	node->thenBody = parseBlock();
+
+	if (match(TokenType::ELSE)) {
+		if (check(TokenType::IF)) {
+			node->elseBody.push_back(parseIf());
+		} else {
+			node->elseBody = parseBlock();
+		}
+	}
 	return node;
 }
 
@@ -281,18 +323,39 @@ NodePtr Parser::parseWhile() {
 	expect(TokenType::LPAREN, "expected '('");
 	NodePtr cond = parseExpression();
 	expect(TokenType::RPAREN, "expected ')'");
-	expect(TokenType::LBRACE, "expected '{'");
-
-	std::vector<NodePtr> body;
-	while (!check(TokenType::RBRACE) && !check(TokenType::END_OF_FILE)) {
-		body.push_back(parseStatement());
-	}
-	expect(TokenType::RBRACE, "expected '}'");
 
 	auto node = std::make_unique<WhileNode>();
 	node->line = ln; node->col = cl;
 	node->condition = std::move(cond);
-	node->body = std::move(body);
+	node->body = parseBlock();
+	return node;
+}
+
+// for (init; condition; step) { body }
+//   init:      a declaration (bit x = ..., bit[N] a = ...) or an assignment, or empty
+//   condition: any bit expression, or empty for "always"
+//   step:      an assignment, or empty
+NodePtr Parser::parseFor() {
+	int ln = current().line, cl = current().col;
+	expect(TokenType::FOR, "expected 'for'");
+	expect(TokenType::LPAREN, "expected '(' after 'for'");
+
+	auto node = std::make_unique<ForNode>();
+	node->line = ln; node->col = cl;
+
+	if (!check(TokenType::SEMICOLON)) {
+		if (check(TokenType::BIT)) node->init = parseVarDecl();
+		else                       node->init = parseAssign();
+	}
+	expect(TokenType::SEMICOLON, "expected ';' after for-loop initializer");
+
+	if (!check(TokenType::SEMICOLON)) node->condition = parseExpression();
+	expect(TokenType::SEMICOLON, "expected ';' after for-loop condition");
+
+	if (!check(TokenType::RPAREN)) node->step = parseAssign();
+	expect(TokenType::RPAREN, "expected ')' after for-loop step");
+
+	node->body = parseBlock();
 	return node;
 }
 
@@ -310,7 +373,7 @@ NodePtr Parser::parseReturn() {
 	return node;
 }
 
-// Step 16: print now requires parentheses — print(expr);
+// print(expr);
 NodePtr Parser::parsePrint() {
 	int ln = current().line, cl = current().col;
 	expect(TokenType::PRINT, "expected 'print'");
@@ -325,12 +388,12 @@ NodePtr Parser::parsePrint() {
 	return node;
 }
 
-// Step 14: in() — parsed as a primary expression, no arguments
+// in() — parsed as a primary expression, no arguments
 NodePtr Parser::parseIn() {
 	int ln = current().line, cl = current().col;
 	expect(TokenType::IN, "expected 'in'");
 	expect(TokenType::LPAREN, "expected '(' after 'in'");
-	expect(TokenType::RPAREN, "expected ')' — in() takes no arguments");
+	expect(TokenType::RPAREN, "expected ')' - in() takes no arguments");
 
 	auto node = std::make_unique<InNode>();
 	node->line = ln; node->col = cl;
@@ -341,6 +404,15 @@ NodePtr Parser::parseIn() {
 // Expressions (precedence climbing — lowest to highest)
 // -----------------------------------------------------------------------
 
+NodePtr Parser::makeBinary(const Token& opTok, NodePtr left, NodePtr right) {
+	auto node = std::make_unique<BinaryOpNode>();
+	node->line = opTok.line; node->col = opTok.col;
+	node->op = opTok.text;
+	node->left = std::move(left);
+	node->right = std::move(right);
+	return node;
+}
+
 NodePtr Parser::parseExpression() {
 	return parseComparison();
 }
@@ -350,14 +422,9 @@ NodePtr Parser::parseComparison() {
 
 	while (check(TokenType::EQ_EQ) || check(TokenType::EXC_EQ) ||
 		check(TokenType::LANGLE) || check(TokenType::RANGLE)) {
-		std::string op = advance().text;
+		Token op = advance();
 		NodePtr right = parseBitOr();
-
-		auto node = std::make_unique<BinaryOpNode>();
-		node->op = op;
-		node->left = std::move(left);
-		node->right = std::move(right);
-		left = std::move(node);
+		left = makeBinary(op, std::move(left), std::move(right));
 	}
 	return left;
 }
@@ -366,14 +433,9 @@ NodePtr Parser::parseBitOr() {
 	NodePtr left = parseBitXor();
 
 	while (check(TokenType::PIPE)) {
-		std::string op = advance().text;
+		Token op = advance();
 		NodePtr right = parseBitXor();
-
-		auto node = std::make_unique<BinaryOpNode>();
-		node->op = op;
-		node->left = std::move(left);
-		node->right = std::move(right);
-		left = std::move(node);
+		left = makeBinary(op, std::move(left), std::move(right));
 	}
 	return left;
 }
@@ -382,14 +444,9 @@ NodePtr Parser::parseBitXor() {
 	NodePtr left = parseBitAnd();
 
 	while (check(TokenType::CARET)) {
-		std::string op = advance().text;
+		Token op = advance();
 		NodePtr right = parseBitAnd();
-
-		auto node = std::make_unique<BinaryOpNode>();
-		node->op = op;
-		node->left = std::move(left);
-		node->right = std::move(right);
-		left = std::move(node);
+		left = makeBinary(op, std::move(left), std::move(right));
 	}
 	return left;
 }
@@ -398,14 +455,9 @@ NodePtr Parser::parseBitAnd() {
 	NodePtr left = parseShift();
 
 	while (check(TokenType::AMP)) {
-		std::string op = advance().text;
+		Token op = advance();
 		NodePtr right = parseShift();
-
-		auto node = std::make_unique<BinaryOpNode>();
-		node->op = op;
-		node->left = std::move(left);
-		node->right = std::move(right);
-		left = std::move(node);
+		left = makeBinary(op, std::move(left), std::move(right));
 	}
 	return left;
 }
@@ -414,25 +466,21 @@ NodePtr Parser::parseShift() {
 	NodePtr left = parseUnary();
 
 	while (check(TokenType::LSHIFT) || check(TokenType::RSHIFT)) {
-		std::string op = advance().text;
+		Token op = advance();
 		NodePtr right = parseUnary();
-
-		auto node = std::make_unique<BinaryOpNode>();
-		node->op = op;
-		node->left = std::move(left);
-		node->right = std::move(right);
-		left = std::move(node);
+		left = makeBinary(op, std::move(left), std::move(right));
 	}
 	return left;
 }
 
 NodePtr Parser::parseUnary() {
 	if (check(TokenType::TILDE) || check(TokenType::EXC)) {
-		std::string op = advance().text;
+		Token op = advance();
 		NodePtr operand = parseUnary(); // right-associative
 
 		auto node = std::make_unique<UnaryOpNode>();
-		node->op = op;
+		node->line = op.line; node->col = op.col;
+		node->op = op.text;
 		node->operand = std::move(operand);
 		return node;
 	}
@@ -465,7 +513,6 @@ NodePtr Parser::parsePrimary() {
 		return node;
 	}
 
-	// in() expression
 	if (check(TokenType::IN)) {
 		return parseIn();
 	}
@@ -480,7 +527,7 @@ NodePtr Parser::parsePrimary() {
 		return node;
 	}
 
-	// number (array size context)
+	// number (index or shift amount)
 	if (check(TokenType::NUMBER)) {
 		int ln = current().line, cl = current().col;
 		Token t = advance();
@@ -490,14 +537,27 @@ NodePtr Parser::parsePrimary() {
 		return node;
 	}
 
-	// identifier or function call
+	if (isReserved(current().type)) {
+		throw std::runtime_error("keyword '" + current().text
+			+ "' is reserved and not yet implemented" + where(current()));
+	}
+
+	// identifier, function call or a[i]
 	if (check(TokenType::IDENTIFIER)) {
 		int ln = current().line, cl = current().col;
 		Token t = advance();
 
-		// Step 14: if followed by '(' it's a call expression (e.g. used as rvalue)
 		if (check(TokenType::LPAREN)) {
 			return parseFuncCall(t.text, ln, cl);
+		}
+
+		if (match(TokenType::LBRACKET)) {
+			auto node = std::make_unique<IndexNode>();
+			node->line = ln; node->col = cl;
+			node->name = t.text;
+			node->index = parseExpression();
+			expect(TokenType::RBRACKET, "expected ']' after index");
+			return node;
 		}
 
 		auto node = std::make_unique<IdentifierNode>();
@@ -506,7 +566,5 @@ NodePtr Parser::parsePrimary() {
 		return node;
 	}
 
-	throw std::runtime_error("unexpected token '" + current().text
-		+ "' at line " + std::to_string(current().line)
-		+ " col " + std::to_string(current().col));
+	error("unexpected token");
 }

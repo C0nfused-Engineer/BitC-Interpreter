@@ -1,0 +1,154 @@
+// BitC BC26 regression program. Expected output: regression.expected
+include "lib/gates.bc";
+
+// ── Scalars and operators ───────────────────────────────────────────────────
+bit a = 1;
+bit b = false;
+print(a & b);      // 0
+print(a | b);      // 1
+print(a ^ b);      // 1
+print(~a);         // 0
+print(!b);         // 1
+print(a == b);     // 0
+print(a != b);     // 1
+print(a > b);      // 1
+print(a < b);      // 0
+print(a << 0);     // 1
+print(a << 1);     // 0
+print(a >> 1);     // 0
+
+// precedence: ~ binds tightest, then shifts, &, ^, |, comparisons
+print(1 | 0 & 0);  // 1  (& before |)
+print(1 ^ 1 | 1);  // 1  (^ before |)
+print(~0 & 1);     // 1
+print((1 | 0) == 1); // 1
+
+// ── Arrays ─────────────────────────────────────────────────────────────────
+bit[8] f = {1, 0, 1, 0, 1, 0, 1, 0};
+bit[8] g = {1, 1, 0, 0, 1, 1, 0, 0};
+print(f & g);      // [1, 0, 0, 0, 1, 0, 0, 0]
+print(f | g);      // [1, 1, 1, 0, 1, 1, 1, 0]
+print(f ^ g);      // [0, 1, 1, 0, 0, 1, 1, 0]
+print(~f);         // [0, 1, 0, 1, 0, 1, 0, 1]
+print(f == g);     // 0
+print(f != g);     // 1
+print(f < g);      // 1  (unsigned, element 0 is the MSB)
+print(f > g);      // 0
+
+// shifts on arrays
+print(f << 1);     // [0, 1, 0, 1, 0, 1, 0, 0]
+print(f >> 2);     // [0, 0, 1, 0, 1, 0, 1, 0]
+print(f << 8);     // [0, 0, 0, 0, 0, 0, 0, 0]
+
+// multi-digit sizes
+bit[10] ten = {1, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+print(ten);        // [1, 0, 0, 0, 0, 0, 0, 0, 0, 1]
+bit[1] one = {1};
+print(one);        // [1]
+
+// ── Indexing ───────────────────────────────────────────────────────────────
+print(f[0]);       // 1
+print(f[7]);       // 0
+f[7] = 1;
+print(f);          // [1, 0, 1, 0, 1, 0, 1, 1]
+bit[3] idx = {1, 1, 0};   // 6
+print(g[idx]);     // 0
+g[idx] = 1;
+print(g);          // [1, 1, 0, 0, 1, 1, 1, 0]
+print(f[a]);       // 0  (a bit index: f[1])
+
+// ── Compound assignment ────────────────────────────────────────────────────
+bit c = 0;
+c |= 1;
+print(c);          // 1
+c &= 0;
+print(c);          // 0
+c ^= 1;
+print(c);          // 1
+bit[4] n = {1, 1, 0, 0};
+n ^= {1, 0, 1, 0};
+print(n);          // [0, 1, 1, 0]
+n &= {1, 1, 1, 0};
+print(n);          // [0, 1, 1, 0]
+n[0] |= 1;
+print(n);          // [1, 1, 1, 0]
+
+// ── Control flow ───────────────────────────────────────────────────────────
+bit[2] sel = {1, 0};
+if (sel == {0, 0}) {
+    print(0);
+} else if (sel == {0, 1}) {
+    print({0, 1});
+} else if (sel == {1, 0}) {
+    print({1, 0});     // this one
+} else {
+    print({1, 1});
+}
+
+// while with break and continue: walk a one-hot bit down an array
+bit[4] w = {1, 0, 0, 0};
+while (1) {
+    if (w == {0, 0, 1, 0}) {
+        w = w >> 1;
+        continue;
+    }
+    print(w);
+    if (w == {0, 0, 0, 1}) { break; }
+    w = w >> 1;
+}
+// prints [1,0,0,0] [0,1,0,0] [0,0,0,1]
+
+// for loop with a declared counter
+for (bit[4] m = {1, 0, 0, 0}; m != {0, 0, 0, 0}; m = m >> 1) {
+    if (m == {0, 1, 0, 0}) { continue; }
+    print(m);
+}
+// prints [1,0,0,0] [0,0,1,0] [0,0,0,1]
+
+// for loop with an empty condition and break
+bit done = 0;
+for (; ; done = 1) {
+    if (done) { break; }
+    print(done);   // 0
+}
+
+// ── Scope ──────────────────────────────────────────────────────────────────
+bit outer = 0;
+if (1) {
+    bit outer = 1;     // shadows in the inner block
+    print(outer);      // 1
+}
+print(outer);          // 0
+if (1) {
+    outer = 1;         // assigns the outer binding
+}
+print(outer);          // 1
+
+// ── Functions ──────────────────────────────────────────────────────────────
+print(xor3(1, 1, 1));               // 1
+print(full_add(1, 1, 0));           // [1, 0]
+print(add4({0, 1, 1, 1}, {0, 0, 1, 1}));   // 7 + 3 = 10 -> [1, 0, 1, 0]
+print(add4({1, 1, 1, 1}, {0, 0, 0, 1}));   // overflow -> [0, 0, 0, 0]
+print(parity({1, 0, 1, 1, 0, 0, 0, 0}));   // 1
+
+// recursion: is any bit set from position i onward?
+fn any_from(bit[8] v, bit[3] i) -> bit {
+    if (v[i]) { return 1; }
+    if (i == {1, 1, 1}) { return 0; }
+    return any_from(v, inc3(i));
+}
+fn inc3(bit[3] i) -> bit[3] {
+    bit[4] wide = add4({0, i[0], i[1], i[2]}, {0, 0, 0, 1});
+    return {wide[1], wide[2], wide[3]};
+}
+print(any_from({0, 0, 0, 0, 0, 1, 0, 0}, {0, 0, 0}));  // 1
+print(any_from({0, 0, 0, 0, 0, 0, 0, 0}, {0, 0, 0}));  // 0
+
+// pass by value: the callee's change is not seen by the caller
+fn clobber(bit[2] v) {
+    v[0] = 1;
+    return;
+}
+bit[2] keep = {0, 0};
+clobber(keep);
+print(keep);       // [0, 0]

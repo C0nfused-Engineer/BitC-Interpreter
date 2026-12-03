@@ -1,0 +1,2 @@
+// expect: 'break' outside of a loop at line 2 col 1
+break;

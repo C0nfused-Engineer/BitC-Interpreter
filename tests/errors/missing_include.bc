@@ -1,0 +1,2 @@
+// expect: could not open include file 'nope.bc'
+include "nope.bc";

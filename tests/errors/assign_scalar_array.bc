@@ -1,0 +1,3 @@
+// expect: type mismatch: cannot assign a bit[2] to 'x' of type bit at line 3 col 1
+bit x = 0;
+x = {1, 0};
